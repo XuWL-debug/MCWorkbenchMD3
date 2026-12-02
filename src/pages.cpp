@@ -699,87 +699,121 @@ void App::PaintUpload(FRect body) {
                         md3::fs::BodySm, p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 0, true);
     }
 
-    // ===== 右栏: 预览 =====
+    // ===== 右栏: 预览 (3D + 原图 + ICON 同屏) =====
     float rx = body.l + lw + 14.f;
-    FRect pv = RectXY(rx, y - (qh > 120.f ? (qh + 62.f + md3::PanelGap * 2) : 194.f),
-                      availW - lw - 14.f, colH - (qh > 120.f ? 0.f : 0.f));
-    pv = RectXY(rx, body.t + 78.f, availW - lw - 14.f, colH);
+    FRect pv = RectXY(rx, body.t + 78.f, availW - lw - 14.f, colH);
     WebPanel(*this, pv);
     g_draw.Text(L"预览", RectXY(pv.l + md3::PanelPadX, pv.t + md3::PanelPadY, 100.f, 18.f),
                 13.f, p.onSurface, DWRITE_FONT_WEIGHT_SEMI_BOLD, 0, true);
-    // tabs
-    {
-        const wchar_t* tt[3] = { L"3D 模型", L"皮肤原图", L"组件 ICON" };
-        float tx = pv.l + md3::PanelPadX + 50.f;
-        for (int i = 0; i < 3; ++i) {
-            float bw = g_draw.MeasureText(tt[i], md3::fs::LabelMd, 600) + 22.f;
-            FRect tb = RectXY(tx, pv.t + md3::PanelPadY - 3.f, bw, 26.f);
-            bool on = (upTab == i);
-            int id = 540 + i;
-            ui.Add(id, tb, HitKind::Tab, true, i);
-            if (on) { g_draw.FillRound(D(tb), 13.f, p.primaryContainer);
-                      g_draw.Text(tt[i], tb, md3::fs::LabelMd, p.onPrimaryContainer, DWRITE_FONT_WEIGHT_BOLD, 1, true); }
-            else { if (ui.Hover(id)) g_draw.FillRound(D(tb), 13.f, p.onSurface, .055f);
-                   g_draw.Text(tt[i], tb, md3::fs::LabelMd, p.onSurfaceVariant, DWRITE_FONT_WEIGHT_NORMAL, 1, true); }
-            Act(id, [this, i] { upTab = i; });
-            tx += bw + 4.f;
-        }
-    }
-    // 画布
-    FRect cvr = RectXY(pv.l + md3::PanelPadX, pv.t + 48.f, W(pv) - md3::PanelPadX * 2, H(pv) - 132.f);
-    g_draw.FillRound(D(cvr), md3::CardR, p.surfaceContainer);
-    if (pvSel >= 0 && pvSel < (int)files.size()) {
-        auto& f = files[pvSel];
-        img::Image skin, out;
-        if (img::DecodePng(f.png, skin)) {
-            if (upTab == 0) out = img::RenderAngled(skin, pvYaw, pvPitch, 320, 320);
-            else if (upTab == 1) out = img::ResizeNearest(skin, 256, 256);
-            else { img::Image ic = img::MakeIcon1000(skin, img::IconMode::BodyHelm); out = img::ResizeNearest(ic, 256, 256); }
-            {
-                uint8_t* px = out.px.data();
-                for (int k = 0; k < out.w * out.h; ++k) if (px[k*4+3] == 0) {
-                    px[k*4+0] = (uint8_t)((p.surfaceContainer >> 16) & 0xFF);
-                    px[k*4+1] = (uint8_t)((p.surfaceContainer >> 8) & 0xFF);
-                    px[k*4+2] = (uint8_t)(p.surfaceContainer & 0xFF);
-                    px[k*4+3] = 255;
-                }
+
+    bool hasFile = (pvSel >= 0 && pvSel < (int)files.size());
+    float innerL = pv.l + md3::PanelPadX;
+    float innerW = W(pv) - md3::PanelPadX * 2;
+    float top = pv.t + 44.f;
+    float bottomLimit = pv.b - 30.f;   // 底部留信息行
+
+    // --- 上: 3D 大图 (约 52% 高度) ---
+    float ctrlH = 34.f;
+    float thirdH = 118.f;              // 下排两张小图高度
+    float avail3D = bottomLimit - top - ctrlH - thirdH - 26.f;
+    if (avail3D < 120.f) avail3D = 120.f;
+    FRect cvr3d = RectXY(innerL, top, innerW, avail3D);
+    g_draw.FillRound(D(cvr3d), md3::CardR, p.surfaceContainer);
+
+    img::Image skin;
+    bool skinOk = hasFile && img::DecodePng(files[pvSel].png, skin);
+
+    if (hasFile && skinOk) {
+        // 3D
+        img::Image out3 = img::RenderAngled(skin, pvYaw, pvPitch, 320, 320);
+        auto fillBg = [&](img::Image& im) {
+            uint8_t* px = im.px.data();
+            for (int k = 0; k < im.w * im.h; ++k) if (px[k * 4 + 3] == 0) {
+                px[k * 4 + 0] = (uint8_t)((p.surfaceContainer >> 16) & 0xFF);
+                px[k * 4 + 1] = (uint8_t)((p.surfaceContainer >> 8) & 0xFF);
+                px[k * 4 + 2] = (uint8_t)(p.surfaceContainer & 0xFF);
+                px[k * 4 + 3] = 255;
             }
-            float iw = (float)out.w, ih = (float)out.h;
-            float sc = (std::min)((W(cvr) - 20.f) / iw, (H(cvr) - 20.f) / ih);
+        };
+        fillBg(out3);
+        {
+            float iw = (float)out3.w, ih = (float)out3.h;
+            float sc = (std::min)((W(cvr3d) - 16.f) / iw, (H(cvr3d) - 16.f) / ih);
             iw *= sc; ih *= sc;
-            g_draw.Bitmap(out.px, out.w, out.h,
-                          D(RectXY(CX(cvr) - iw * .5f, MidY(cvr) - ih * .5f, iw, ih)), upTab != 2);
+            g_draw.Bitmap(out3.px, out3.w, out3.h,
+                          D(RectXY(CX(cvr3d) - iw * .5f, MidY(cvr3d) - ih * .5f, iw, ih)), false);
         }
-        // 旋转控制
-        if (upTab == 0) {
-            float cy2 = cvr.b + 8.f;
-            g_draw.Text(L"旋转", RectXY(pv.l + md3::PanelPadX, cy2, 32.f, 26.f), md3::fs::LabelSm,
-                        p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 0, true);
-            FRect s1 = RectXY(pv.l + md3::PanelPadX + 36.f, cy2, 120.f, 26.f);
-            g_draw.FillRound(D(RectXY(s1.l, cy2 + 11.f, W(s1), 4.f)), 2.f, p.surfaceVariant);
-            g_draw.FillCircle(s1.l + W(s1) * ((pvYaw + 180.f) / 360.f), cy2 + 13.f, 6.f, p.primary);
-            ui.Add(550, s1, HitKind::Field);
-            if (ui.Hover(550) && ui.ptr.down)
-                pvYaw = ui.ptr.x < s1.l ? -180.f : ui.ptr.x > s1.r ? 180.f : (ui.ptr.x - s1.l) / W(s1) * 360.f - 180.f;
-            g_draw.Text(L"俯仰", RectXY(s1.r + 10.f, cy2, 32.f, 26.f), md3::fs::LabelSm,
-                        p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 0, true);
-            FRect s2 = RectXY(s1.r + 46.f, cy2, 90.f, 26.f);
-            g_draw.FillRound(D(RectXY(s2.l, cy2 + 11.f, W(s2), 4.f)), 2.f, p.surfaceVariant);
-            g_draw.FillCircle(s2.l + W(s2) * ((pvPitch + 30.f) / 60.f), cy2 + 13.f, 6.f, p.primary);
-            ui.Add(551, s2, HitKind::Field);
-            if (ui.Hover(551) && ui.ptr. down)
-                pvPitch = ui.ptr.x < s2.l ? -30.f : ui.ptr.x > s2.r ? 30.f : (ui.ptr.x - s2.l) / W(s2) * 60.f - 30.f;
-            FRect rb = RectXY(pv.r - md3::PanelPadX - 84.f, cy2, 84.f, 26.f);
+        // 角标
+        g_draw.Text(L"3D 模型", RectXY(cvr3d.l + 10.f, cvr3d.t + 6.f, 80.f, 18.f),
+                    md3::fs::LabelSm, p.onSurfaceMuted, DWRITE_FONT_WEIGHT_SEMI_BOLD, 0, true);
+
+        // --- 中: 旋转/俯仰控制 ---
+        float cy2 = cvr3d.b + 4.f;
+        g_draw.Text(L"旋转", RectXY(innerL, cy2, 32.f, ctrlH), md3::fs::LabelSm,
+                    p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 0, true);
+        FRect s1 = RectXY(innerL + 36.f, cy2, 118.f, ctrlH);
+        g_draw.FillRound(D(RectXY(s1.l, cy2 + ctrlH * .5f - 2.f, W(s1), 4.f)), 2.f, p.surfaceVariant);
+        g_draw.FillCircle(s1.l + W(s1) * ((pvYaw + 180.f) / 360.f), cy2 + ctrlH * .5f, 6.f, p.primary);
+        ui.Add(550, s1, HitKind::Field);
+        if (ui.Hover(550) && ui.ptr.down)
+            pvYaw = ui.ptr.x < s1.l ? -180.f : ui.ptr.x > s1.r ? 180.f
+                  : (ui.ptr.x - s1.l) / W(s1) * 360.f - 180.f;
+        g_draw.Text(L"俯仰", RectXY(s1.r + 8.f, cy2, 32.f, ctrlH), md3::fs::LabelSm,
+                    p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 0, true);
+        FRect s2 = RectXY(s1.r + 42.f, cy2, 84.f, ctrlH);
+        g_draw.FillRound(D(RectXY(s2.l, cy2 + ctrlH * .5f - 2.f, W(s2), 4.f)), 2.f, p.surfaceVariant);
+        g_draw.FillCircle(s2.l + W(s2) * ((pvPitch + 30.f) / 60.f), cy2 + ctrlH * .5f, 6.f, p.primary);
+        ui.Add(551, s2, HitKind::Field);
+        if (ui.Hover(551) && ui.ptr.down)
+            pvPitch = ui.ptr.x < s2.l ? -30.f : ui.ptr.x > s2.r ? 30.f
+                    : (ui.ptr.x - s2.l) / W(s2) * 60.f - 30.f;
+        {
+            FRect rb = RectXY(pv.r - md3::PanelPadX - 84.f, cy2 + 2.f, 84.f, ctrlH - 4.f);
             ui::Button(ui, 552, rb, L"重置视角", ui::BtnStyle::Text);
             Act(552, [this] { pvYaw = 35.f; pvPitch = 10.f; });
         }
-        g_draw.Text(f.resName + L" · 智能 " + Widen(f.hint) + L" · " + std::to_wstring((int)pvYaw) + L"°",
-                    RectXY(pv.l + md3::PanelPadX, pv.b - 30.f, W(pv) - md3::PanelPadX * 2, 22.f),
+
+        // --- 下: 皮肤原图 | 组件 ICON 并排 ---
+        float rowY = cvr3d.b + ctrlH + 6.f;
+        float gap2 = 10.f;
+        float cellW = (innerW - gap2) * .5f;
+        FRect cSkin = RectXY(innerL, rowY, cellW, thirdH);
+        FRect cIcon = RectXY(innerL + cellW + gap2, rowY, cellW, thirdH);
+        g_draw.FillRound(D(cSkin), md3::CardR, p.surfaceContainer);
+        g_draw.FillRound(D(cIcon), md3::CardR, p.surfaceContainer);
+        // 原图
+        {
+            img::Image im = img::ResizeNearest(skin, 256, 256);
+            float iw = (float)im.w, ih = (float)im.h;
+            float sc = (std::min)((W(cSkin) - 12.f) / iw, (H(cSkin) - 26.f) / ih);
+            iw *= sc; ih *= sc;
+            g_draw.Bitmap(im.px, im.w, im.h,
+                          D(RectXY(CX(cSkin) - iw * .5f, cSkin.t + 4.f + (H(cSkin) - 26.f - ih) * .5f, iw, ih)), true);
+            g_draw.Text(L"皮肤原图 64×64", RectXY(cSkin.l, cSkin.b - 18.f, W(cSkin), 16.f),
+                        md3::fs::LabelSm, p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 1, true);
+        }
+        // ICON
+        {
+            img::Image ic = img::MakeIcon1000(skin, img::IconMode::BodyHelm);
+            img::Image im = img::ResizeNearest(ic, 256, 256);
+            float iw = (float)im.w, ih = (float)im.h;
+            float sc = (std::min)((W(cIcon) - 12.f) / iw, (H(cIcon) - 26.f) / ih);
+            iw *= sc; ih *= sc;
+            g_draw.Bitmap(im.px, im.w, im.h,
+                          D(RectXY(CX(cIcon) - iw * .5f, cIcon.t + 4.f + (H(cIcon) - 26.f - ih) * .5f, iw, ih)), true);
+            g_draw.Text(L"组件 ICON 1000×1000", RectXY(cIcon.l, cIcon.b - 18.f, W(cIcon), 16.f),
+                        md3::fs::LabelSm, p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 1, true);
+        }
+        // 底部信息
+        g_draw.Text(files[pvSel].resName + L" · 智能 " + Widen(files[pvSel].hint) +
+                    L" · 旋转 " + std::to_wstring((int)pvYaw) + L"°",
+                    RectXY(innerL, pv.b - 24.f, innerW, 18.f),
                     md3::fs::LabelSm, p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 0, true, 1.f, false, true);
     } else {
-        g_draw.Icon(0xE91B, RectXY(CX(cvr) - 22.f, MidY(cvr) - 42.f, 44.f, 44.f), 36.f, p.outline);
-        g_draw.Text(L"添加皮肤后显示 3D / 原图 / ICON",
-                    RectXY(cvr.l, MidY(cvr) + 10.f, W(cvr), 24.f), md3::fs::BodyMd,
+        // 空态
+        g_draw.Icon(0xE91B, RectXY(CX(cvr3d) - 22.f, MidY(cvr3d) - 40.f, 44.f, 44.f), 36.f, p.outline);
+        g_draw.Text(L"添加皮肤后显示 3D 模型 / 皮肤原图 / 组件 ICON",
+                    RectXY(cvr3d.l, MidY(cvr3d) + 12.f, W(cvr3d), 24.f), md3::fs::BodyMd,
                     p.onSurfaceMuted, DWRITE_FONT_WEIGHT_NORMAL, 1, true);
     }
     // 底部操作
