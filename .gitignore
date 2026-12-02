@@ -1,0 +1,17 @@
+# 编译中间产物
+*.obj
+*.res
+*.pdb
+*.ilk
+*.lib
+*.exp
+build/
+*.log
+
+# 本地临时
+_*
+*.tmp
+
+# 敏感配置(含 Cookie, 不入库)
+workbench_md3.json
+data/
